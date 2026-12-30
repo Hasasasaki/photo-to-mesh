@@ -17,6 +17,8 @@ body:
       options:
         - Single image (GUI)
         - Single image 2mini Turbo
+        - TRELLIS.2 (512)
+        - TRELLIS.2 (1024 cascade)
         - Multi-view 2mv (GUI)
         - Multi-view 2mv Turbo
         - CLI (run_hunyuan.py)

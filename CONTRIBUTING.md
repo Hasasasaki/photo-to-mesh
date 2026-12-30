@@ -16,7 +16,7 @@ uv venv --python 3.11 .venv-test
 uv pip install --python .venv-test/bin/python -r tests/requirements.txt ruff==0.17.8
 .venv-test/bin/ruff check .
 .venv-test/bin/python -m pytest tests/ -q
-shellcheck setup.sh run_gui.sh run_pipeline.sh routeB_2dgs/run_2dgs.sh
+shellcheck setup.sh scripts/setup_trellis2.sh run_gui.sh run_pipeline.sh routeB_2dgs/run_2dgs.sh
 ```
 
 ## GPU checks
@@ -32,6 +32,15 @@ python scripts/check_gpu.py --model single --front front.jpg
 python scripts/check_gpu.py --model mini-turbo --front front.jpg --low-memory
 python scripts/check_gpu.py --model mv --front front.jpg --right right.jpg
 python scripts/check_gpu.py --model mv-turbo --front front.jpg --right right.jpg
+```
+
+For the optional [TRELLIS.2 setup](README.md#trellis2-single-image-experimental),
+use the same cutout and seed for both presets. Peak PyTorch allocation is
+reported by the isolated process. Check the mesh from both sides in a slicer.
+
+```bash
+python scripts/check_gpu.py --model trellis2-512 --front cutout.png --background none
+python scripts/check_gpu.py --model trellis2 --front cutout.png --background none
 ```
 
 Use `--background none` with a prepared cutout. For prompt masking, use

@@ -1,11 +1,13 @@
-"""Route C — generate a normalized GLB from one image with Hunyuan3D.
+"""Route C — generate a normalized GLB from one image.
 
-Run ./setup.sh core and ./setup.sh routeC first. Optional PBR texturing
-requires ./setup.sh texture. Use --no-texture to skip this stage.
+Hunyuan3D supports optional PBR texturing after ./setup.sh texture.
+TRELLIS.2 generates geometry only. Supply a transparent PNG or a mask
+to isolate the object before generation.
 
     python routeC_feedforward/run_hunyuan.py --image object.png --no-texture
     python routeC_feedforward/run_hunyuan.py --image photo.jpg --mask mask.png \
         --model mini-turbo --repair --out data/output/mesh_C.glb
+    python routeC_feedforward/run_hunyuan.py --image cutout.png --model trellis2
 """
 
 from __future__ import annotations
@@ -18,10 +20,10 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT))
 
-import shape_models
-from mesh_health import mesh_report, prepare_mesh
+from src import shape_models
+from src.mesh_health import mesh_report, prepare_mesh
 
 
 def prep_image(image_path: Path, mask_path: Path | None) -> Image.Image:
@@ -65,29 +67,43 @@ def main() -> None:
     ap.add_argument("--mask", type=Path, help="optional mask aligned to the stored pixels, white keeps the object")
     ap.add_argument("--out", type=Path, default=Path("data/output/mesh_C.glb"))
     ap.add_argument(
-        "--model", choices=[key for key, m in shape_models.MODELS.items() if not m.multiview], default="single"
+        "--model",
+        choices=[key for key, m in shape_models.MODELS.items() if not m.multiview],
+        default="single",
+        help="single (default), mini-turbo, trellis2 (1024 cascade) or trellis2-512 (512)",
     )
-    ap.add_argument("--steps", type=int, default=50, help="diffusion steps (Turbo uses 5)")
-    ap.add_argument("--octree-resolution", type=int, default=384, help="shape detail, e.g. 128, 256 or 384")
-    ap.add_argument("--guidance", type=float, default=5.0, help="guidance scale (Turbo uses 5)")
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument(
-        "--low-memory", action="store_true", help="use smaller chunks and release the model after inference"
-    )
     ap.add_argument("--keep-largest", action="store_true", help="keep only the part with the most triangles")
     ap.add_argument("--repair", action="store_true", help="clean triangles, fix winding and patch small holes")
-    ap.add_argument("--no-texture", action="store_true", help="shape only (skip the PBR texture stage)")
-    ap.add_argument("--views", type=int, default=6, help="texture multiview count")
-    ap.add_argument("--res", type=int, default=512, help="texture resolution")
+    hy = ap.add_argument_group("Hunyuan3D only")
+    hy.add_argument("--steps", type=int, default=50, help="diffusion steps (Turbo uses 5)")
+    hy.add_argument("--octree-resolution", type=int, default=384, help="shape detail, e.g. 128, 256 or 384")
+    hy.add_argument("--guidance", type=float, default=5.0, help="guidance scale (Turbo uses 5)")
+    hy.add_argument(
+        "--low-memory", action="store_true", help="use smaller chunks and release the model after inference"
+    )
+    hy.add_argument("--no-texture", action="store_true", help="shape only (skip the PBR texture stage)")
+    hy.add_argument("--views", type=int, default=6, help="texture multiview count")
+    hy.add_argument("--res", type=int, default=512, help="texture resolution")
     args = ap.parse_args()
+    trellis = shape_models.is_trellis(args.model)
     if args.out.suffix.lower() != ".glb":
         ap.error("--out must be a .glb file")
-    if args.steps <= 0 or args.octree_resolution <= 0:
+    if not trellis and (args.steps <= 0 or args.octree_resolution <= 0):
         ap.error("--steps and --octree-resolution must be positive")
     try:
         image = prep_image(args.image, args.mask)
     except (OSError, ValueError) as error:
         ap.error(str(error))
+
+    if trellis:
+        print(
+            f"{shape_models.MODELS[args.model].label} · shape only · built-in sampling and low VRAM mode. "
+            "Hunyuan3D options are ignored.",
+            flush=True,
+        )
+        if image.getchannel("A").getextrema()[0] == 255:
+            print("Using the full image. For object isolation, supply a transparent PNG or --mask.", file=sys.stderr)
 
     mesh = shape_models.generate(
         args.model, image, args.steps, args.octree_resolution, args.guidance, args.seed, low_memory=args.low_memory
@@ -99,7 +115,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(dir=args.out.parent.resolve()) as workspace:
         result = Path(workspace) / "shape.glb"
         mesh.export(result)
-        if not args.no_texture:
+        if not trellis and not args.no_texture:
             if not args.low_memory:
                 shape_models.clear_models()
             try:

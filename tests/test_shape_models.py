@@ -70,7 +70,7 @@ def torch(monkeypatch):
     return stub
 
 
-@pytest.mark.parametrize("key", shapes.MODELS)
+@pytest.mark.parametrize("key", shapes.HUNYUAN_MODELS)
 def test_engine_loads_weights_and_yaml_in_correct_order(key, torch, tmp_path, monkeypatch):
     model = shapes.MODELS[key]
     monkeypatch.setattr(shapes, "ENGINE", tmp_path)

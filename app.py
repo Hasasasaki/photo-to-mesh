@@ -1,4 +1,4 @@
-"""Local single- and multi-view Hunyuan3D GUI. Run ./run_gui.sh."""
+"""Local single- and multi-view shape generation GUI. Run ./run_gui.sh."""
 from __future__ import annotations
 
 import os
@@ -110,8 +110,11 @@ def resize(state, keep_largest, repair, real_size, size_unit, axis, obj_unit):
 def generate(images, bg_mode, prompt, low_memory, key, steps, resolution, guidance, seed, *export_options):
     if key not in shape_models.MODELS or shape_models.MODELS[key].multiview != (len(images) == 4):
         raise gr.Error("Choose a model for this tab.")
-    prepared, preview = prepare_views(images, bg_mode, prompt, low_memory)
     try:
+        if shape_models.is_trellis(key):
+            shape_models.trellis_command(key)  # Fail before any mask download if setup is missing.
+            low_memory = True  # Free both Hunyuan and SAM before the worker starts.
+        prepared, preview = prepare_views(images, bg_mode, prompt, low_memory)
         raw = shape_models.generate(key, prepared, steps, resolution, guidance, seed, low_memory)
     except (RuntimeError, ValueError, ImportError, OSError) as exc:
         raise gr.Error(str(exc)) from exc
@@ -123,9 +126,14 @@ def generate(images, bg_mode, prompt, low_memory, key, steps, resolution, guidan
 
 
 def _sampling_controls(key):
-    turbo = shape_models.MODELS[key].turbo
-    return gr.update(value=5 if turbo else 50, interactive=not turbo), gr.update(
-        value=5.0 if turbo else 7.5, interactive=not turbo
+    trellis = shape_models.is_trellis(key)
+    turbo = not trellis and shape_models.MODELS[key].turbo
+    return (
+        gr.update(visible=not trellis, value=5 if turbo else 50, interactive=not turbo),
+        gr.update(visible=not trellis, value=5.0 if turbo else 7.5, interactive=not turbo),
+        gr.update(visible=not trellis),
+        gr.update(visible=not trellis),
+        gr.update(visible=trellis),
     )
 
 
@@ -149,6 +157,12 @@ def _tab(multi):
             else:
                 inputs = [_image("Photo or transparent PNG")]
             model = gr.Radio(models, value=name, label="Shape model", info="Turbo uses five steps for a quick preview.")
+            trellis_note = gr.Markdown(
+                "**Experimental geometry only** · Linux, 24 GB NVIDIA GPU and "
+                "[DINOv3 access](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m). "
+                "Run `./setup.sh trellis2` once. Each run frees its GPU memory on exit.",
+                visible=False,
+            )
             bg = gr.Radio(["rembg auto", "SAM 3 prompt", "none"], value="rembg auto",
                           label="Background removal", info="Auto keeps existing transparency.")
             prompt = gr.Textbox(value="the object", label="SAM 3 prompt", visible=False)
@@ -159,7 +173,7 @@ def _tab(multi):
                 guidance = gr.Slider(1, 15, value=7.5, step=0.5, label="Guidance")
                 resolution = gr.Slider(128, 512, value=384, step=64, label="Octree resolution")
                 seed = gr.Number(value=42, label="Seed", precision=0)
-            model.change(_sampling_controls, model, [steps, guidance], queue=False, api_name=False)
+            model.change(_sampling_controls, model, [steps, guidance, resolution, low, trellis_note], queue=False, api_name=False)
             with gr.Row():
                 preview_btn = gr.Button("Preview mask")
                 generate_btn = gr.Button("Generate mesh", variant="primary")

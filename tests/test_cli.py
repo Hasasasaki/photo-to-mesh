@@ -107,3 +107,47 @@ def test_texture_keeps_real_glb_even_when_engine_returns_obj(monkeypatch, photo,
     assert generate.call_args.args[0] == "single"
     assert list(out.parent.iterdir()) == [out]
     assert trimesh.load(out, force="mesh").volume == pytest.approx(8 if conversion_succeeds else 1)
+
+
+@pytest.mark.parametrize("key", ["trellis2", "trellis2-512"])
+def test_trellis_cli_always_skips_paint(key, monkeypatch, photo, tmp_path, capsys):
+    out = tmp_path / "results" / "out.glb"
+    generate = Mock(return_value=trimesh.creation.box())
+    paint = Mock()
+    monkeypatch.setattr(cli.shape_models, "generate", generate)
+    monkeypatch.setattr(cli, "texture", paint)
+    monkeypatch.setattr(
+        sys, "argv", ["run_hunyuan.py", "--image", str(photo), "--out", str(out), "--model", key, "--seed", "7"]
+    )
+    cli.main()
+    assert generate.call_args.args[0] == key
+    assert generate.call_args.args[1].getchannel("A").getextrema() == (0, 255)
+    assert generate.call_args.args[5] == 7
+    paint.assert_not_called()
+    assert trimesh.load(out, force="mesh").is_volume
+    status = capsys.readouterr().out
+    assert "shape only" in status and "Hunyuan3D options are ignored" in status
+
+
+@pytest.mark.parametrize("key", ["single", "trellis2", "trellis2-512"])
+def test_gpu_checker_reports_parent_memory_only_for_hunyuan(key, monkeypatch, photo, capsys):
+    import app
+    from scripts import check_gpu
+
+    cuda = Mock()
+    cuda.is_available.return_value = True
+    cuda.max_memory_allocated.return_value = 3 * 1024**3
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda, __version__="test"))
+    monkeypatch.setattr(app, "SAVE", photo.parent)
+    monkeypatch.setattr(app.shape_models, "trellis_command", Mock())
+    monkeypatch.setattr(app.shape_models, "generate", Mock(return_value=trimesh.creation.box()))
+    monkeypatch.setattr(sys, "argv", ["check_gpu.py", "--model", key, "--front", str(photo), "--background", "none"])
+    check_gpu.main()
+    output = capsys.readouterr().out
+    assert "PASS" in output
+    if key == "single":
+        assert "peak PyTorch allocation 3.00 GiB" in output
+    else:
+        cuda.reset_peak_memory_stats.assert_not_called()
+        cuda.max_memory_allocated.assert_not_called()
+        assert "peak PyTorch allocation" not in output
