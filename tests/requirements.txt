@@ -1,0 +1,9 @@
+# CPU integration tests. Keep the runtime subset aligned with pyproject.toml.
+pytest>=8
+numpy==1.26.4
+scipy==1.14.1
+networkx>=3,<4
+trimesh==4.4.7
+pillow>=10,<12
+gradio==5.50.0
+huggingface-hub==0.36.2

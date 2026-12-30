@@ -1,34 +1,67 @@
 [project]
 name = "photo-to-mesh"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn photos of a real object into a clean, scaled, 3D-printable mesh: Hunyuan3D (single + multi-view) web GUI with SAM 3 masking, plus experimental VGGT / 2D Gaussian Splatting reconstruction routes."
 requires-python = ">=3.10,<3.13"
 
-# Core deps shared by SAM 3 masking + VGGT pose + Route A meshing + the GUI.
-# Torch is installed separately by setup.sh from a CUDA wheel index (cu128 by
-# default — required for Blackwell/RTX 50xx, fine on Ampere and newer).
-# rembg (the GUI's "rembg auto" mode) and the Hunyuan engine deps come from
-# `./setup.sh routeC` (the engine's own requirements.txt).
+# setup.sh installs the CUDA wheels first. Both SAM 3 and VGGT require NumPy 1.x.
 dependencies = [
-    "numpy<2.2",
-    "pillow",
-    "opencv-python",
+    "numpy==1.26.4",
+    "pillow>=10,<12",
+    "opencv-python-headless==4.10.0.84",
     "tqdm",
-    "trimesh",
-    "open3d>=0.18",
-    # <1.0: Hunyuan's transformers==4.46.0 (and tokenizers) require huggingface-hub<1.0;
-    # leaving this unpinned lets `core` pull a 1.x that breaks `import transformers`.
-    "huggingface_hub<1.0",
+    "trimesh==4.4.7",
+    "networkx>=3,<4",
+    "scipy==1.14.1",
+    "huggingface-hub==0.36.2",
     "safetensors",
-    "einops",
-    "scipy",
+    "einops==0.8.1",
+    "gradio==5.50.0",
+    "timm==1.0.22",
+    # Undeclared SAM 3 imports. pkg_resources was removed from recent setuptools.
+    "pycocotools",
+    "psutil",
+    "setuptools>=70,<81",
+]
+
+[project.optional-dependencies]
+# Hunyuan3D-2.1 inference only. Upstream's training, texture and demo
+# requirements pull in additional CUDA builds and conflicting package pins.
+shape = [
+    "transformers==4.46.3",
+    "diffusers==0.30.0",
+    "accelerate==1.1.1",
+    "pymeshlab==2022.2.post3",
+    "omegaconf==2.3.0",
+    "pyyaml>=6,<7",
+    "scikit-image==0.24.0",
+    "rembg[cpu]==2.0.65",
+    "onnxruntime==1.22.1",
+]
+reconstruction = [
+    "open3d==0.19.0",
     "matplotlib",
-    # <6: the GUI (and Hunyuan's pin) target Gradio 5.x; 6.x has breaking API changes.
-    "gradio<6",
+    # VGGT declares the desktop variant. Match the headless wheel's ABI.
+    "opencv-python==4.10.0.84",
+]
+texture = [
+    "open3d==0.19.0",
+    "bpy==4.3.0",
+    "ninja",
+    "wheel",
+    "pybind11==2.13.4",
+    "pygltflib==1.16.3",
+    "xatlas==0.0.9",
+    "pytorch-lightning==1.9.5",
+    "torchmetrics==1.6.0",
+    "realesrgan==0.3.0",
+    "basicsr==1.4.2",
+    "tb-nightly==2.18.0a20240726",
+    "opencv-python==4.10.0.84",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.8"]
+dev = ["pytest>=8", "ruff==0.17.8"]
 
 [tool.ruff]
 line-length = 120

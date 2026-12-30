@@ -16,7 +16,9 @@ body:
       multiple: true
       options:
         - Single image (GUI)
+        - Single image 2mini Turbo
         - Multi-view 2mv (GUI)
+        - Multi-view 2mv Turbo
         - CLI (run_hunyuan.py)
         - Texture stage
         - Route A (VGGT mesh)

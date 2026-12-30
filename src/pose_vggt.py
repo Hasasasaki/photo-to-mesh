@@ -20,6 +20,7 @@ Usage:
     python src/pose_vggt.py --images data/images --scene data/output/scene --conf 50
 """
 from __future__ import annotations
+
 import argparse
 import sys
 from pathlib import Path
@@ -28,7 +29,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import list_images, pick_device, autocast_dtype, ensure_dir  # noqa: E402
+from common import autocast_dtype, ensure_dir, list_images, pick_device
 
 
 def rotmat_to_qvec(R: np.ndarray) -> np.ndarray:
@@ -138,8 +139,7 @@ def _write_ply(path, pts, cols):
         f.write(f"element vertex {len(pts)}\n")
         f.write("property float x\nproperty float y\nproperty float z\n")
         f.write("property uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n")
-        for p, c in zip(pts, cols):
-            f.write(f"{p[0]} {p[1]} {p[2]} {int(c[0])} {int(c[1])} {int(c[2])}\n")
+        f.writelines(f"{p[0]} {p[1]} {p[2]} {int(c[0])} {int(c[1])} {int(c[2])}\n" for p, c in zip(pts, cols))
 
 
 if __name__ == "__main__":

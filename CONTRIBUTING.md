@@ -1,30 +1,48 @@
 # Contributing
 
-Thanks for helping! The single most valuable contribution right now is a
-**[GPU compatibility report](../../issues/new?template=gpu_report.yml)** —
-the stack has been validated on one card (RTX 5090) and needs data points
-from other GPUs. It takes two minutes.
+[GPU compatibility reports](https://github.com/Hasasasaki/photo-to-mesh/issues/new?template=gpu_report.yml)
+are particularly helpful. Include the model, card, VRAM, driver, PyTorch version
+and whether you used the memory-saving option.
 
-## Dev setup
+## CPU checks
 
-```bash
-./setup.sh core            # uv venv + deps (no sudo)
-./setup.sh routeC          # only needed to run the GUI / Hunyuan engine
-```
-
-## Checks (same as CI)
+From the repository root, use a separate environment to avoid changing CUDA wheels.
+CI runs the tests on Python 3.11 and 3.12. The Gradio integration test starts a
+loopback server, uploads a transparent fixture to two clients and reads back the
+downloads. It substitutes known geometry for inference.
 
 ```bash
-uv run --group dev ruff check .
-uv run --group dev pytest tests/ -q
+uv venv --python 3.11 .venv-test
+uv pip install --python .venv-test/bin/python -r tests/requirements.txt ruff==0.17.8
+.venv-test/bin/ruff check .
+.venv-test/bin/python -m pytest tests/ -q
 shellcheck setup.sh run_gui.sh run_pipeline.sh routeB_2dgs/run_2dgs.sh
 ```
 
+## GPU checks
+
+On Linux with a CUDA device, run `./setup.sh core` and `./setup.sh routeC`.
+Use local photos of the same object. Each invocation downloads the selected
+weights on first use, generates one mesh, resizes it to 25 cm and checks the
+geometry and units in temporary GLB, STL and OBJ files.
+
+```bash
+source .venv/bin/activate
+python scripts/check_gpu.py --model single --front front.jpg
+python scripts/check_gpu.py --model mini-turbo --front front.jpg --low-memory
+python scripts/check_gpu.py --model mv --front front.jpg --right right.jpg
+python scripts/check_gpu.py --model mv-turbo --front front.jpg --right right.jpg
+```
+
+Use `--background none` with a prepared cutout. For prompt masking, use
+`--background "SAM 3 prompt" --prompt "the mug"` and check for fallback warnings.
+Timing includes downloads and model loading. Inspect the shape in the GUI to
+judge resemblance and check printability in a slicer.
+
 ## Guidelines
 
-- Match the existing style — compact, with comments explaining *why*, not
-  *what*. The ruff config in `pyproject.toml` is the arbiter.
-- Keep PRs small and focused. If a change touches GPU code paths, say which
-  card you tested it on.
-- For new features or new reconstruction routes, open an issue first so we
-  can agree on scope before you build it.
+- Match the existing style and use the Ruff settings in `pyproject.toml`.
+- Keep PRs focused. For GPU changes, report what hardware you tested on and
+  identify any untested paths.
+- For new features or reconstruction routes, open an issue first so we can
+  agree on scope.

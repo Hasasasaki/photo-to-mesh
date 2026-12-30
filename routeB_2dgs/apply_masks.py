@@ -8,6 +8,7 @@ Writes masked copies in-place over <scene>/images (keeps a one-time backup in
 Usage: python routeB_2dgs/apply_masks.py --scene data/output/scene --masks data/masks
 """
 from __future__ import annotations
+
 import argparse
 import shutil
 from pathlib import Path

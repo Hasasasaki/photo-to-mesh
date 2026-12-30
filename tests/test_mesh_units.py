@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from mesh_units import FROM_MM, TO_MM, echo_units, scale_factor, size_to_mm  # noqa: E402
+from mesh_units import FROM_MM, TO_MM, echo_units, scale_factor, size_to_mm
 
 
 def test_size_to_mm_accepts_user_units():
