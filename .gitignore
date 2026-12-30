@@ -45,3 +45,6 @@ space/Hunyuan3D-2.1/
 
 # Allow the README hero image (overrides the *.gif rule above)
 !assets/hero.gif
+
+# Isolated CPU checks
+.venv-test/

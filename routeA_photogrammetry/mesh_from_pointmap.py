@@ -14,6 +14,7 @@ Usage:
         --scene data/output/scene --out data/output/mesh_A.obj --depth 9
 """
 from __future__ import annotations
+
 import argparse
 from pathlib import Path
 

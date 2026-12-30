@@ -8,6 +8,7 @@ Picks frames at a target fps, then keeps only the sharpest within each small
 window so you don't feed motion-blurred frames into VGGT/COLMAP.
 """
 from __future__ import annotations
+
 import argparse
 import shutil
 import subprocess

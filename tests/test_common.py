@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from common import ensure_dir, list_images, sam3_repo_override  # noqa: E402
+from common import ensure_dir, list_images, sam3_repo_override
 
 
 def test_list_images_sorted_absolute_and_filtered(tmp_path):

@@ -64,10 +64,17 @@ if [[ "$ROUTES" == *C* ]]; then
   if [ -z "$IMG" ] || [ ! -f "$IMG" ]; then
     echo "Route C: no input image found in data/images (or pass --image)" >&2; exit 1
   fi
-  STEM="$(basename "${IMG%.*}")"
   echo "== Route C: Hunyuan3D from $IMG =="
-  python routeC_feedforward/run_hunyuan.py --image "$IMG" \
-      --mask "data/masks/${STEM}.png" --out data/output/mesh_C.glb
+  # Pass only masks generated on this run. A stale file can hide input alpha.
+  shape_args=(--image "$IMG" --out data/output/mesh_C.glb)
+  if [ -n "$PROMPT" ]; then
+    if [ "$(cd "$(dirname "$IMG")" && pwd -P)" != "$(cd data/images && pwd -P)" ]; then
+      echo "Route C: --prompt masks photos in data/images. Use run_hunyuan.py --mask for an external photo." >&2
+      exit 1
+    fi
+    shape_args+=(--mask "data/masks/$(basename "${IMG%.*}").png")
+  fi
+  python routeC_feedforward/run_hunyuan.py "${shape_args[@]}"
 fi
 
 echo "== done. outputs in data/output/ =="

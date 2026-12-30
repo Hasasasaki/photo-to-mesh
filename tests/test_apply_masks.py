@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "routeB_2dgs"))
-from apply_masks import find_mask  # noqa: E402
+from apply_masks import find_mask
 
 
 def test_stem_match_wins_when_names_align(tmp_path):

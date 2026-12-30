@@ -1,19 +1,19 @@
-"""Compat shim: the Hunyuan3D-2mv checkpoint's config.yaml targets the OLD
+"""Compat shim: the 2mini and 2mv model configs target the old
 package name `hy3dgen.shapegen.*` (Hunyuan3D-2.0 repo). Our installed repo is
 2.1, which renamed that package to `hy3dshape`. The class names are identical,
 so we alias the old module paths onto the new package in sys.modules.
 
-Import this BEFORE loading the 2mv pipeline.
+Import this BEFORE loading a 2mini or 2mv pipeline.
 """
+import importlib
 import sys
 import types
-import importlib
 
 import hy3dshape
 import hy3dshape.models
-import hy3dshape.schedulers
-import hy3dshape.preprocessors
 import hy3dshape.pipelines
+import hy3dshape.preprocessors
+import hy3dshape.schedulers
 
 _pkg = types.ModuleType("hy3dgen")
 _pkg.__path__ = []  # mark as package

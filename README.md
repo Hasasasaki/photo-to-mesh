@@ -2,11 +2,12 @@
 
 [![CI](https://github.com/Hasasasaki/photo-to-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/Hasasasaki/photo-to-mesh/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Python](https://img.shields.io/badge/python-3.10–3.12-blue.svg)
+![Python](https://img.shields.io/badge/python-3.11-blue.svg)
 
-Turn photos of a real object into a **clean, scaled, downloadable 3D mesh** —
-locally, in an interactive **web GUI**. Photograph a thing → download a
-millimetre-correct `.stl` for your slicer (or a `.glb` for Blender/Unity/web).
+Turn one photo or up to four views of an object into a 3D mesh on your own GPU.
+Preview the mask, generate a shape, then enter one known measurement to scale
+the result. Download an **STL in millimetres**, **GLB in metres** or **OBJ in
+your chosen unit**.
 
 <p align="center">
   <img src="assets/hero.gif" width="320" alt="Turntable of a 3D mesh of a spray bottle reconstructed from multiple photos">
@@ -14,157 +15,117 @@ millimetre-correct `.stl` for your slicer (or a `.glb` for Blender/Unity/web).
   <em>A few phone photos → a 3D mesh (Hunyuan3D multi-view), object isolated with SAM 3.</em>
 </p>
 
-What it adds over a stock image-to-3D demo:
-
-- **Real-world scale** — type one known dimension (e.g. height = 255 mm) and
-  export a GLB in mm/cm/m **plus an STL in mm** that drops straight into a slicer.
-- **Text-prompted object isolation** — name the object (`"the blue spray bottle"`,
-  SAM 3) or use `rembg`; no click-masking, no manual cropping.
-- **Single image _and_ multi-view** — Hunyuan3D-2.1 from one photo, or
-  Hunyuan3D-2mv fusing 1–4 canonical views.
-- **Local and private** — open weights running on your GPU; no API keys, nothing uploaded.
-- **Experimental photogrammetric routes** — VGGT → mesh / 2D Gaussian Splatting
-  for true multi-view reconstruction (see [Experimental routes](#experimental-routes-photogrammetric-reconstruction)).
-
 ## Quickstart
+
+Use Linux with an NVIDIA GPU and a compatible driver. The installer creates
+a Python 3.11 environment with `uv` and installs PyTorch 2.11 with CUDA 12.8.
+The default shape workflow does not compile CUDA extensions.
 
 ```bash
 git clone https://github.com/Hasasasaki/photo-to-mesh && cd photo-to-mesh
-./setup.sh core      # uv venv + PyTorch (CUDA) + deps — no sudo needed
-./setup.sh routeC    # Hunyuan3D-2.1, the core engine
-./run_gui.sh         # → open http://localhost:7860
+./setup.sh core
+./setup.sh routeC
+./run_gui.sh
 ```
 
-Upload a photo, click **Generate mesh**, orbit the result, download. The first
-generate downloads the shape weights (~8 GB; multi-view adds ~5 GB on its first
-use) — or pre-fetch with `./setup.sh download hunyuan-shape`.
+Open [localhost:7860](http://127.0.0.1:7860). Upload a photo, click **Preview
+mask** to check the cutout, then **Generate mesh**. The default `rembg auto`
+mode needs no account and preserves existing PNG transparency. First use
+downloads the selected model and any required background remover.
 
-> **SAM 3 masking is optional, and the gate is avoidable.** Its weights are gated
-> on Hugging Face. Until you have access, pick **`rembg auto`** background removal
-> (no account), or point **`SAM3_HF_REPO`** at an ungated mirror you trust to keep
-> text-prompted masking — see [SAM 3 access](#sam-3-access-gated-weights).
+Upgrading from an earlier checkout? Run both setup stages again. If your old
+environment uses another Python version or contains conflicting texture packages,
+move `.venv` aside first. Your cached shape weights can be reused.
 
-## Requirements
+## Choose a model
 
-| | |
-|---|---|
-| **GPU** | NVIDIA with CUDA. Validated on an **RTX 5090 (32 GB)**; other cards should work — CUDA builds auto-detect your arch via `nvidia-smi` (override with `TORCH_CUDA_ARCH_LIST`). **[Report what works on your card](../../issues/new?template=gpu_report.yml)** — it's the most useful contribution right now. |
-| **VRAM** | Not yet profiled across cards. The fp16 shape checkpoint alone is 7.4 GB, so ~12 GB is a realistic floor for shape-only; the texture stage wants more. |
-| **System RAM** | Works on a 30 GB box — large checkpoints are mmap-loaded to avoid doubling in CPU RAM. CPU-only inference is not practical. |
-| **Disk** | ~8 GB (shape) / ~15 GB (shape + texture), +~5 GB for multi-view, +~5 GB for VGGT. Cached in `~/.cache`; everything is offline after the first run. |
-| **OS / Python** | Linux (tested). Python 3.10–3.12, managed by `uv`. No sudo required anywhere. |
-| **CUDA wheels** | `cu128` index by default (required for Blackwell/RTX 50xx, fine on Ampere+). Override: `CUDA_INDEX=https://download.pytorch.org/whl/cu124 ./setup.sh core`. |
+| Tab | Model | Steps | Shape download | Prefetch with `./setup.sh download` |
+|---|---|---:|---:|---|
+| Single image | [2.1](https://huggingface.co/tencent/Hunyuan3D-2.1) (default) | 50 | 7.4 GB | `hunyuan-shape` |
+| Single image | [2mini Turbo](https://huggingface.co/tencent/Hunyuan3D-2mini/tree/main/hunyuan3d-dit-v2-mini-turbo) | 5 | 3.8 GB | `hunyuan-mini-turbo` |
+| Multi-view | [2mv](https://huggingface.co/tencent/Hunyuan3D-2mv) (default) | 50 | 4.9 GB | `hunyuan-mv` |
+| Multi-view | [2mv Turbo](https://huggingface.co/tencent/Hunyuan3D-2mv/tree/main/hunyuan3d-dit-v2-mv-turbo) | 5 | 4.9 GB | `hunyuan-mv-turbo` |
+
+Try Turbo for a quick preview. It uses five diffusion steps and guidance 5.
+Compare the standard model on the same photos before choosing the final shape.
+The step count alone does not predict end-to-end speed or mesh quality.
+
+- For multi-view, use **front, left (90° clockwise), back, right (270°)**.
+  Leave missing slots empty. Nearly identical views give the model less useful information.
+- The standard models start at 50 steps and guidance 7.5 in the GUI. Adjust
+  **Generation settings** to change the seed or octree resolution (128–512).
+- **Save GPU memory** releases SAM before shape generation, decodes smaller
+  chunks and frees the shape model after use. This can slow repeated runs.
+  Switching models also frees the previous shape pipeline. **Unload GPU models**
+  releases cached models without removing your last mesh.
+- The earlier standard workflow was tested on an RTX 5090 with 32 GB VRAM.
+  The new presets need GPU validation. Checkpoint sizes above are disk sizes.
+  [Report your GPU results](https://github.com/Hasasasaki/photo-to-mesh/issues/new?template=gpu_report.yml).
+
+### Scaling, cleanup and downloads
+
+1. Measure one real dimension. For example, enter `25`, choose `cm` and
+   select `tallest` if the known dimension is the longest bounding-box side.
+   Use X, Y or Z to specify a different axis.
+2. Inspect the XYZ dimensions and mesh report. **Keep largest part** selects
+   the component with the most triangles. Turn it off for separate parts or
+   hollow objects with an internal shell.
+3. Optionally tick **Repair mesh** to merge coincident vertices, remove
+   duplicate and degenerate triangles, fix winding and fill small holes.
+   This can close intentional openings bounded by three or four edges.
+4. Click **Apply cleanup & resize without regenerating**. Each change starts
+   from this tab's original mesh. Untick repair and apply again to undo it.
+
+With size zero, only a normalized GLB preview is available. A 25 cm measurement
+gives 0.25 along the selected axis in GLB and 250 in STL. OBJ supports mm, cm
+and inches. Every export gets a new folder in `data/output/mesh_*/`. Old exports
+remain on disk until you remove them. Each browser session has separate resize state.
+
+**Before printing**, inspect the mesh in a slicer. The report checks edge closure,
+part count and winding. Wall thickness, self-intersections and the accuracy of
+unseen geometry still need inspection. The model infers hidden surfaces, and
+a single reference measurement scales the whole shape uniformly.
 
 ## SAM 3 access (gated weights)
 
-SAM 3's text-prompted masking is optional, but its weights are **gated** on
-Hugging Face — and SAM 3.1's are gated identically, so a version bump does not
-help here (SAM 3.1 is a video-tracking upgrade; this project only does
-single-image masking). Three ways to proceed:
+Use **SAM 3 prompt** to isolate an object by name, for example “the blue mug”.
+Request access on the [facebook/sam3](https://huggingface.co/facebook/sam3)
+model page, then run `.venv/bin/hf auth login`. Weights download on first use.
+For an authorized alternative checkpoint, set `SAM3_HF_REPO` and optionally
+`SAM3_CKPT` (default `sam3.pt`). Only load checkpoints from sources you trust.
 
-1. **Request access** (best if you can): `huggingface-cli login`, then accept the
-   terms on the [facebook/sam3](https://huggingface.co/facebook/sam3) model page.
-   Weights download on first run.
-2. **Use rembg instead**: pick `rembg auto` in the GUI. No account, but it removes
-   background by saliency — no text prompts.
-3. **Point at an ungated mirror you trust**: set `SAM3_HF_REPO` (and `SAM3_CKPT`
-   if the mirror renames the checkpoint, default `sam3.pt`):
+The GUI falls back to automatic removal if SAM 3 cannot load. Select
+`none` for a prepared cutout or to keep the entire frame. **Preview mask**
+runs the selected background removal without loading a shape checkpoint.
 
-   ```bash
-   SAM3_HF_REPO=org/your-trusted-mirror ./run_gui.sh
-   ```
-
-   Community re-hosts exist (e.g. `1038lab/sam3`, `AEmotionStudio/sam3`) — **vet
-   them yourself**. Two caveats: Meta's SAM License still governs use (a mirror
-   does not relicense it), and a checkpoint is a pickle that runs code on load, so
-   prefer a reputable publisher. Unset, the official `facebook/sam3` stays the
-   default.
-
-## The GUI
-
-```bash
-./run_gui.sh
-# then open http://localhost:7860 in a browser
-```
-
-Two tabs, both with the same controls:
-
-- **Single image (2.1)** — upload one photo → mesh.
-- **Multi-view (2mv)** — fill **1–4 slots** (Front / Left / Back / Right) → fused mesh.
-  Canonical order matters: front, left = 90° CW, back, right = 270°.
-
-| Control | What it does |
-|---|---|
-| Background removal | `SAM 3 prompt` (name the object, e.g. `"the blue spray bottle"`), `rembg auto`, or `none` |
-| Diffusion steps | quality vs speed (default 50) |
-| Octree resolution | mesh detail (128–512, default 384) |
-| Guidance scale | faithfulness to the image (default 7.5) |
-| Seed | change for different plausible back-sides |
-| Keep largest component | drops stray floaters |
-| **Known real size** + unit + axis | impose metric scale, typed in the unit you measured in (see [Scale & resize](#scale--resize)) |
-| **OBJ numbers unit** (`mm`/`cm`/`in`) | unit the OBJ's raw numbers are written in — the GLB is **always metres** (glTF standard) and the STL **always mm** (slicer standard) |
-| **↺ Resize & re-export** | re-scale the *last* mesh instantly — **no GPU re-run** |
-
-**Outputs** (in `data/output/`): an interactive orbit viewer plus downloads —
-`gui_<mode>.glb` (metres), `gui_<mode>.stl` (mm), `gui_<mode>_<unit>.obj`.
-
-## Scale & resize
-
-Images carry **no absolute size**, so scale is *imposed*, not measured:
-
-1. Measure one real dimension of the object (e.g. bottle height ≈ 25 cm).
-2. Enter it as **Known real size**, pick the unit you measured in (`mm`/`cm`/`in`),
-   and the axis (`tallest` is robust).
-3. The readout echoes the result in **mm, cm and m** — if that doesn't match
-   your ruler, the entry was wrong; fix it and hit **↺ Resize** (no GPU re-run).
-
-Each download is written in the unit its consumers actually assume. In
-particular, glTF has **no unit field** — the spec hard-defines 1 unit = 1 metre —
-so "a GLB in cm" is not something Blender/Unity/three.js can ever read at the
-right size (it imports 100× too big). That's why the GLB unit is not a choice:
-
-| File | Numbers are in | Open it in |
-|---|---|---|
-| `.glb` | **metres** — fixed, the glTF standard | Blender / Unity / three.js / web viewers |
-| `.stl` | **mm** — fixed, what slicers assume | any 3D-print slicer |
-| `.obj` | **your choice** (default mm) | tools where you type/expect raw numbers |
-
-> Until a real size is set, the mesh stays in Hunyuan's normalized units
-> (longest axis ≈ 2.0). The GLB is still produced for viewing, but STL/OBJ are
-> held back so a "2 mm bottle" never reaches a slicer by accident.
-
-> **Note on the bounding box readout:** the three numbers are `mesh.extents`
-> (`max−min` per axis) in normalized units; one is always ≈2.0 because Hunyuan fits
-> the longest axis to the `[-1,1]` cube. The `W×H×D` labels assume the object is
-> upright (height along Y) and can be mislabeled if it was photographed lying down —
-> the *scaling itself* (via `tallest`) is unaffected.
-
-## CLI (no GUI)
+## CLI
 
 ```bash
 source .venv/bin/activate
-# single image
 python routeC_feedforward/run_hunyuan.py \
-    --image "data/images/your.jpg" --mask "data/masks/your.png" \
-    --out data/output/mesh.glb --no-texture
-# turntable preview of any mesh
-python src/turntable.py data/output/mesh.glb --out data/output/mesh_turntable
+    --image data/images/object.png --no-texture --repair --keep-largest \
+    --out data/output/mesh.glb
 ```
 
-> CLI exports are in Hunyuan's normalized units (no scaling step yet) — use the
-> GUI for scaled, slicer-ready output.
+The CLI writes a normalized GLB. Add `--model mini-turbo` for a preview,
+`--low-memory` for smaller decode chunks, or `--mask data/masks/object.png`
+for a pixel-aligned mask (white keeps the object). Without a mask, it
+preserves the input alpha. Use the GUI to impose a measurement.
+
+For the optional turntable renderer, install ffmpeg and run `./setup.sh routeA`,
+then `python src/turntable.py data/output/mesh.glb --out data/output/mesh_turntable`.
 
 ## How it works — Hunyuan3D
 
-**Hunyuan3D is a *generative* 3D model, not a photogrammetric one.** It was trained
+**Hunyuan3D is a generative 3D model.** It was trained
 on `(image → 3D asset)` pairs and learns a prior `P(shape | image)`. Given a photo,
-a flow-matching **DiT** denoises a 3D latent conditioned on image tokens; a VAE
+a flow-matching **DiT** denoises a 3D latent conditioned on image tokens. A VAE
 decodes it to an occupancy/SDF field, and marching cubes extracts the surface. The
 unseen sides of the object are **plausibly invented** from the learned prior.
 
 ```
                          ┌─────────────────────────────────────────────┐
-  photo(s) ──► SAM 3 ──► │  CORE: Hunyuan3D  (generative image → mesh)  │ ──► .glb / .stl
+  photo(s) ──► mask  ──► │  CORE: Hunyuan3D  (generative image → mesh)  │ ──► .glb / .stl
               (mask)     │   • Single image   (Hunyuan3D-2.1)           │
                          │   • Multi-view 1-4 (Hunyuan3D-2mv)           │
                          └─────────────────────────────────────────────┘
@@ -172,23 +133,8 @@ unseen sides of the object are **plausibly invented** from the learned prior.
                                               └─► 2D Gaussian Splatting  (Route B)  ──► .ply
 ```
 
-Two variants are wired up:
-
-| Mode | Checkpoint | Conditioner | Input |
-|------|------------|-------------|-------|
-| **Single image** | `tencent/Hunyuan3D-2.1` (`hunyuan3d-dit-v2-1`) | `SingleImageEncoder` | 1 image |
-| **Multi-view** | `tencent/Hunyuan3D-2mv` (`hunyuan3d-dit-v2-mv`) | `DinoImageEncoderMV` (4 view embeddings) | 1–4 named views: front / left / back / right |
-
-Multi-view still *generates*, but conditions on several views via per-view
-embeddings (it does **not** triangulate — it has no camera poses). For true
-geometry from many photos, use the VGGT routes below.
-
-**Consequences worth knowing:**
-- Output is in **normalized units** (object fit into a ~`[-1,1]` cube). There is no
-  metric scale from images alone — you impose it (see [Scale & resize](#scale--resize)).
-- Multi-view expects **canonical orthogonal views** (front, left = 90° CW, back,
-  right = 270°). Feeding similar/oblique views degrades the result.
-- Transparent/reflective parts (e.g. liquid) aren't physically reconstructed.
+The multi-view models use per-view embeddings without estimating camera poses.
+For geometry based on many overlapping photos, try the experimental routes below.
 
 ## Experimental routes (photogrammetric reconstruction)
 
@@ -196,11 +142,15 @@ geometry from many photos, use the VGGT routes below.
 > starting points, and please report results. The same applies to the Hunyuan
 > PBR **texture stage** (needs the `custom_rasterizer` CUDA build).
 
-For genuine multi-view geometry from many photos (not generation):
+Run `./setup.sh routeA` to add VGGT and Open3D after core. Route B includes
+Route A and also requires a CUDA toolkit with `nvcc`. Use `./setup.sh texture`
+after Route C for experimental PBR texturing, which also requires that toolkit.
+Omit `--no-texture` in the CLI to try it. If painting fails, the CLI keeps the
+untextured GLB and prints a warning.
 
 ```bash
 source .venv/bin/activate
-# Route A — VGGT point map -> Open3D mesh (fast, no extra build)
+# Route A — VGGT point map -> Open3D mesh
 python src/mask_sam3.py --images data/images --out data/masks --prompt "the mug"
 python src/pose_vggt.py  --images data/images --masks data/masks --scene data/output/scene
 python routeA_photogrammetry/mesh_from_pointmap.py --scene data/output/scene --out data/output/mesh_A.obj
@@ -209,67 +159,30 @@ python routeA_photogrammetry/mesh_from_pointmap.py --scene data/output/scene --o
 routeB_2dgs/run_2dgs.sh data/output/scene data/output/2dgs
 ```
 
-**VGGT** (feed-forward) replaces COLMAP for camera poses — no sudo, robust on few
-photos. `run_pipeline.sh` drives the whole thing (video → frames → masks → routes).
+**VGGT** estimates camera poses. `run_pipeline.sh` drives the whole thing (video → frames → masks → routes).
 
-## Project layout
+## Troubleshooting
 
-```
-photo-to-mesh/
-├── app.py                     # the GUI (single + multi-view tabs, scale, resize)
-├── run_gui.sh                 # launch the GUI
-├── run_pipeline.sh            # CLI driver for the photogrammetric routes
-├── setup.sh                   # uv env + deps (pinned) + model downloads
-├── pyproject.toml             # uv-managed deps + ruff config
-├── src/
-│   ├── mask_sam3.py           # SAM 3 object masking (text/concept prompt)
-│   ├── pose_vggt.py           # VGGT poses + point map -> COLMAP-format scene
-│   ├── turntable.py           # headless GIF/MP4 turntable for any mesh
-│   ├── frames_from_video.py   # video -> sharp frames
-│   ├── mesh_units.py          # unit conversions for export (tested in CI)
-│   └── common.py
-├── routeC_feedforward/
-│   ├── run_hunyuan.py         # CLI single-image Hunyuan
-│   ├── hy3dgen_compat.py      # shim: aliases hy3dgen.shapegen -> hy3dshape (for 2mv ckpt)
-│   └── Hunyuan3D-2.1/         # cloned by `setup.sh routeC` (pinned revision)
-├── routeA_photogrammetry/mesh_from_pointmap.py
-├── routeB_2dgs/{run_2dgs.sh, apply_masks.py}
-├── space/                     # Hugging Face Space demo (see space/DEPLOY.md)
-├── tests/                     # unit tests (run in CI)
-└── data/{images, masks, output}/
-```
+- **Setup** checks dependency consistency and required imports at each stage.
+  Use `CUDA_INDEX` to select another PyTorch wheel index if your driver requires it.
+  A custom index can select a different, untested PyTorch version.
+- **Shape downloads** use `~/.cache/hy3dgen` or `HY3DGEN_MODELS`. Prefetch with
+  `./setup.sh download hunyuan-shape` or another name from the table.
+  New shape downloads use the revisions in [shape_models.py](src/shape_models.py).
+  An existing config and nonempty checkpoint are reused as-is.
+- **Out of memory** — try 2mini Turbo, a lower octree resolution, **Save GPU
+  memory** and `rembg auto`. The shape model still needs to fit in VRAM.
+- **Remote GPU** — the GUI listens on loopback by default. Forward port 7860
+  over SSH, e.g. `ssh -L 7860:127.0.0.1:7860 user@host`. Only set
+  `GRADIO_SERVER_NAME` to a different interface if you intend to expose the service.
+- **GPU smoke test** — run `.venv/bin/python scripts/check_gpu.py --front photo.jpg`
+  from the repo root. See [CONTRIBUTING.md](CONTRIBUTING.md) for all presets.
 
-## Troubleshooting & gotchas
+## Validation
 
-Recorded while bringing the stack up on an **RTX 5090 (Blackwell, sm_120), 30 GB
-RAM, no passwordless sudo** — the fixes are baked into the code/scripts:
-
-- **CUDA wheels & arch**: torch installs from the `cu128` index (override with
-  `CUDA_INDEX`); CUDA extension builds read your GPU arch from `nvidia-smi`
-  (override with `TORCH_CUDA_ARCH_LIST`, e.g. `8.6` for Ampere).
-- **Limited RAM**: the 7.4 GB fp16 checkpoint OOMs a naive `torch.load`. We patch
-  `torch.load` to use `mmap=True` **for file paths only** (SAM 3 loads from a file
-  object, where mmap is invalid — hence the path guard).
-- **SAM 3** must run inside a `torch.autocast(cuda, bfloat16)` context, and its
-  outputs are CUDA tensors (`.cpu()` before numpy).
-- **Hunyuan offline loading** uses `~/.cache/hy3dgen`, not the standard HF cache;
-  don't set `HF_HUB_OFFLINE=1` (its loader needs to resolve the snapshot).
-- **Hunyuan3D-2mv** config targets the old `hy3dgen.shapegen.*` package; the 2.1
-  repo renamed it to `hy3dshape`. `hy3dgen_compat.py` aliases them in `sys.modules`.
-- The 2mv DiT borrows its **VAE from `tencent/Hunyuan3D-2`** — that VAE is fetched too.
-
-## Status
-
-| Piece | State |
-|---|---|
-| SAM 3 masking | ✅ working (gated weights; `rembg` fallback needs no account) |
-| Hunyuan single-image (GUI + CLI) | ✅ working, validated on real photos |
-| Hunyuan multi-view (2mv) | ✅ working, validated (1–4 views) |
-| Scale / resize / unit export / STL | ✅ working |
-| Turntable GIF/MP4 | ✅ working |
-| Hunyuan PBR **texture** stage | 🧪 experimental — needs `custom_rasterizer` CUDA build; untested |
-| Routes A/B (VGGT / 2DGS) | 🧪 experimental — implemented, not yet run end-to-end |
-| GPUs other than RTX 5090 | ❓ should work (arch auto-detect) — [reports welcome](../../issues/new?template=gpu_report.yml) |
+CI covers mask routing, setup failures, model selection, mesh repair, file units
+and separate browser sessions with fixture geometry. It does not run CUDA inference.
+Routes A/B, PBR texture and the separate [Space demo](space/DEPLOY.md) are experimental.
 
 ## Contributing
 
@@ -283,13 +196,12 @@ This project's **code** is released under the **MIT License** (see `LICENSE`).
 
 The **models it downloads at runtime keep their own licenses** — review them before
 any commercial or redistribution use:
-- **Hunyuan3D-2.1 / 2mv** — Tencent Hunyuan Community License (has usage
+- **Hunyuan3D-2.1 / 2mini / 2mv** — Tencent Hunyuan Community License (has usage
   restrictions; not a permissive OSS license).
 - **SAM 3** — Meta's SAM license (gated download, research-oriented terms).
 - **VGGT** — see its repository for terms.
 
-No model weights are vendored in this repo; `setup.sh` fetches them from their
-official sources at pinned revisions.
+No model weights are included in this repo.
 
 ## Acknowledgements
 

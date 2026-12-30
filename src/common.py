@@ -1,7 +1,9 @@
 """Shared helpers for the photo-to-mesh pipeline."""
 from __future__ import annotations
-import os
+
 import glob
+import logging
+import os
 from pathlib import Path
 
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".JPG", ".JPEG", ".PNG", ".webp")
@@ -13,7 +15,7 @@ def list_images(folder: str | os.PathLike) -> list[str]:
     paths: list[str] = []
     for ext in IMAGE_EXTS:
         paths.extend(glob.glob(os.path.join(folder, f"*{ext}")))
-    paths = sorted(set(os.path.abspath(p) for p in paths))
+    paths = sorted({os.path.abspath(p) for p in paths})
     if not paths:
         raise FileNotFoundError(f"No images found in {folder!r} (exts={IMAGE_EXTS})")
     return paths
@@ -68,7 +70,7 @@ def build_sam3():
 
     try:  # upstream also fetches config.json alongside the ckpt; non-fatal if absent
         hf_hub_download(repo_id=repo, filename="config.json")
-    except Exception:
-        pass
+    except (OSError, ValueError) as exc:
+        logging.getLogger(__name__).debug("No optional SAM 3 config: %s", exc)
     ckpt = hf_hub_download(repo_id=repo, filename=os.environ.get("SAM3_CKPT", "sam3.pt"))
     return build_sam3_image_model(checkpoint_path=ckpt)

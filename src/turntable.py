@@ -8,15 +8,17 @@ Usage:
     python src/turntable.py data/output/mesh_C.glb --out data/output/mesh_C_turntable --frames 48
 """
 from __future__ import annotations
+
 import argparse
 import shutil
 import subprocess
 from pathlib import Path
 
+import matplotlib
 import numpy as np
 import open3d as o3d
 import trimesh
-import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection

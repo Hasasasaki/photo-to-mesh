@@ -16,6 +16,7 @@ Usage:
     python src/mask_sam3.py --images data/images --out data/masks --prompt "toy" --union
 """
 from __future__ import annotations
+
 import argparse
 import sys
 from pathlib import Path
@@ -24,7 +25,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import build_sam3, ensure_dir, list_images  # noqa: E402
+from common import build_sam3, ensure_dir, list_images
 
 
 def main() -> None:

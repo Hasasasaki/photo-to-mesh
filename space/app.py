@@ -7,12 +7,12 @@ Kept deliberately lean for a shared Space: rembg background removal only
 (SAM 3 weights are gated), shape only (no texture stage), per-session
 mesh state so concurrent users never collide.
 """
-import spaces   # must be imported before torch (ZeroGPU requirement)
-
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import spaces  # must be imported before torch (ZeroGPU requirement)
 
 # --- fetch the Hunyuan3D-2.1 engine (same pinned revision as the main repo) ---
 HY_REF = "82920d643c0dc2f7bfd7255f45f62d386edfe60c"
@@ -25,9 +25,9 @@ sys.path.insert(0, str(HY / "hy3dshape"))
 
 import gradio as gr
 import torch
+from hy3dshape.pipelines import Hunyuan3DDiTFlowMatchingPipeline
 
 from mesh_units import FROM_MM, echo_units, scale_factor, size_to_mm
-from hy3dshape.pipelines import Hunyuan3DDiTFlowMatchingPipeline
 
 # ZeroGPU pattern: load to CUDA in global scope; `spaces` defers real allocation.
 PIPE = Hunyuan3DDiTFlowMatchingPipeline.from_pretrained(
