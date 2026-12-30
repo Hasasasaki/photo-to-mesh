@@ -2,11 +2,12 @@
 # Install Linux/CUDA dependencies in .venv. No weights are needed for import checks.
 #   ./setup.sh core      Python 3.11, PyTorch, SAM 3 and the GUI
 #   ./setup.sh routeC    Hunyuan single-view and multi-view shapes, rembg
+#   ./setup.sh trellis2  Optional isolated single-image TRELLIS.2 engine
 #   ./setup.sh texture   Optional PBR build after routeC (CUDA toolkit required)
 #   ./setup.sh routeA    VGGT, Open3D and the turntable renderer
 #   ./setup.sh routeB    Route A plus 2DGS (CUDA toolkit required)
-#   ./setup.sh download [hunyuan-shape|hunyuan-mini-turbo|hunyuan-mv|hunyuan-mv-turbo|hunyuan-full|vggt]
-#   ./setup.sh all       Everything, including the experimental CUDA builds
+#   ./setup.sh download [hunyuan-shape|hunyuan-mini-turbo|hunyuan-mv|hunyuan-mv-turbo|hunyuan-full|trellis2|trellis2-512|vggt]
+#   ./setup.sh all       All original routes including texture. TRELLIS.2 is separate.
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -166,6 +167,7 @@ PY
 setup_download() {
   require_venv
   case "${1:-hunyuan-shape}" in
+    trellis2|trellis2-512) python src/shape_models.py --download "$1" ;;
     hunyuan-shape) python src/shape_models.py --download single ;;
     hunyuan-mv|hunyuan-mini-turbo|hunyuan-mv-turbo)
       python src/shape_models.py --download "${1#hunyuan-}" ;;
@@ -175,7 +177,7 @@ setup_download() {
       python -c 'from huggingface_hub import snapshot_download; print(snapshot_download("tencent/Hunyuan3D-2.1", allow_patterns=["hunyuan3d-paintpbr-v2-1/*"]))' ;;
     vggt)
       python -c 'from huggingface_hub import snapshot_download; print(snapshot_download("facebook/VGGT-1B"))' ;;
-    *) fail "unknown download. Choose hunyuan-shape, hunyuan-mini-turbo, hunyuan-mv, hunyuan-mv-turbo, hunyuan-full or vggt" ;;
+    *) fail "unknown download. Choose hunyuan-shape, hunyuan-mini-turbo, hunyuan-mv, hunyuan-mv-turbo, hunyuan-full, trellis2, trellis2-512 or vggt" ;;
   esac
 }
 
@@ -184,9 +186,10 @@ case "$STAGE" in
   routeA)   setup_routeA ;;
   routeB)   setup_routeB ;;
   routeC)   setup_routeC ;;
+  trellis2) exec bash scripts/setup_trellis2.sh ;;
   texture)  setup_texture ;;
   download) setup_download "${2:-hunyuan-shape}" ;;
   all)      setup_core; setup_routeC; setup_routeB; setup_texture ;;
-  *) fail "usage: ./setup.sh [core|routeA|routeB|routeC|texture|download|all]" ;;
+  *) fail "usage: ./setup.sh [core|routeA|routeB|routeC|texture|trellis2|download|all]" ;;
 esac
 log "DONE: '$STAGE'. Activate with: source .venv/bin/activate"

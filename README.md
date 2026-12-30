@@ -43,6 +43,8 @@ move `.venv` aside first. Your cached shape weights can be reused.
 |---|---|---:|---:|---|
 | Single image | [2.1](https://huggingface.co/tencent/Hunyuan3D-2.1) (default) | 50 | 7.4 GB | `hunyuan-shape` |
 | Single image | [2mini Turbo](https://huggingface.co/tencent/Hunyuan3D-2mini/tree/main/hunyuan3d-dit-v2-mini-turbo) | 5 | 3.8 GB | `hunyuan-mini-turbo` |
+| Single image | [TRELLIS.2 512](#trellis2-single-image-experimental) | 12 per stage | 7.5 GB | `trellis2-512` |
+| Single image | [TRELLIS.2 1024 cascade](#trellis2-single-image-experimental) | 12 per stage | 10.1 GB | `trellis2` |
 | Multi-view | [2mv](https://huggingface.co/tencent/Hunyuan3D-2mv) (default) | 50 | 4.9 GB | `hunyuan-mv` |
 | Multi-view | [2mv Turbo](https://huggingface.co/tencent/Hunyuan3D-2mv/tree/main/hunyuan3d-dit-v2-mv-turbo) | 5 | 4.9 GB | `hunyuan-mv-turbo` |
 
@@ -52,7 +54,7 @@ The step count alone does not predict end-to-end speed or mesh quality.
 
 - For multi-view, use **front, left (90° clockwise), back, right (270°)**.
   Leave missing slots empty. Nearly identical views give the model less useful information.
-- The standard models start at 50 steps and guidance 7.5 in the GUI. Adjust
+- The standard Hunyuan models start at 50 steps and guidance 7.5 in the GUI. Adjust
   **Generation settings** to change the seed or octree resolution (128–512).
 - **Save GPU memory** releases SAM before shape generation, decodes smaller
   chunks and frees the shape model after use. This can slow repeated runs.
@@ -61,6 +63,52 @@ The step count alone does not predict end-to-end speed or mesh quality.
 - The earlier standard workflow was tested on an RTX 5090 with 32 GB VRAM.
   The new presets need GPU validation. Checkpoint sizes above are disk sizes.
   [Report your GPU results](https://github.com/Hasasasaki/photo-to-mesh/issues/new?template=gpu_report.yml).
+
+### TRELLIS.2 single image (experimental)
+
+[Microsoft TRELLIS.2](https://github.com/microsoft/TRELLIS.2) is an optional
+geometry-only alternative for fine details. Start with **512**. The **1024
+cascade** refines the coarse shape in a second pass. These are voxel grid
+resolutions. Compare both against Hunyuan on your own photos before choosing
+a model. This integration has not yet been benchmarked on a GPU.
+
+**Requirements** — Linux x86-64, an NVIDIA GPU with at least 24 GB VRAM
+per the [model card](https://huggingface.co/microsoft/TRELLIS.2-4B), a C++
+compiler, and a CUDA toolkit with `nvcc` (12.4, 12.6 or 12.8, with 12.8 for
+Blackwell). Set `CUDA_HOME` if you have multiple toolkits installed. Request
+access to the [DINOv3 encoder](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m)
+on Hugging Face. The other GUI models work without this access.
+
+After the quickstart setup, stop the GUI and run the following from the repo root
+with the approved Hugging Face account.
+
+```bash
+.venv/bin/hf auth login
+./setup.sh trellis2
+./setup.sh download trellis2-512  # optional, otherwise fetched on first use
+./run_gui.sh
+```
+
+Select a TRELLIS.2 preset in **Single image**. Check the mask first. The
+worker crops to the opaque foreground and composites it on black. It uses
+the selected seed and the model's own sampling schedule. Multi-view and PBR
+texturing remain Hunyuan features. Inspect thin features and disconnected
+parts with **Keep largest part** turned off before trying repairs.
+
+The installer compiles CUDA extensions in `.venv-trellis2`. It runs separately
+from the default setup and `./setup.sh all`. Each generation starts a fresh
+process with model offloading enabled, then frees the GPU memory on exit.
+This trades repeated load time for compatibility with Hunyuan's dependencies.
+Both resolutions share cached weights, including the DINOv3 encoder. Moving
+from 512 to 1024 downloads about 2.6 GB more. The texture models and the
+upstream background remover are skipped.
+
+For a prepared cutout, the existing CLI also supports these presets.
+
+```bash
+.venv/bin/python routeC_feedforward/run_hunyuan.py --model trellis2 \
+    --image cutout.png --seed 42 --out data/output/trellis.glb
+```
 
 ### Scaling, cleanup and downloads
 
@@ -166,7 +214,7 @@ routeB_2dgs/run_2dgs.sh data/output/scene data/output/2dgs
 - **Setup** checks dependency consistency and required imports at each stage.
   Use `CUDA_INDEX` to select another PyTorch wheel index if your driver requires it.
   A custom index can select a different, untested PyTorch version.
-- **Shape downloads** use `~/.cache/hy3dgen` or `HY3DGEN_MODELS`. Prefetch with
+- **Hunyuan shape downloads** use `~/.cache/hy3dgen` or `HY3DGEN_MODELS`. Prefetch with
   `./setup.sh download hunyuan-shape` or another name from the table.
   New shape downloads use the revisions in [shape_models.py](src/shape_models.py).
   An existing config and nonempty checkpoint are reused as-is.
@@ -181,7 +229,7 @@ routeB_2dgs/run_2dgs.sh data/output/scene data/output/2dgs
 ## Validation
 
 CI covers mask routing, setup failures, model selection, mesh repair, file units
-and separate browser sessions with fixture geometry. It does not run CUDA inference.
+and separate browser sessions with fixture geometry. The TRELLIS.2 tests cover the process boundary and geometry transfer using fixtures. CI does not run CUDA inference.
 Routes A/B, PBR texture and the separate [Space demo](space/DEPLOY.md) are experimental.
 
 ## Contributing
@@ -198,6 +246,7 @@ The **models it downloads at runtime keep their own licenses** — review them b
 any commercial or redistribution use:
 - **Hunyuan3D-2.1 / 2mini / 2mv** — Tencent Hunyuan Community License (has usage
   restrictions; not a permissive OSS license).
+- **TRELLIS.2** — [Microsoft model card](https://huggingface.co/microsoft/TRELLIS.2-4B), [sparse decoder](https://huggingface.co/microsoft/TRELLIS-image-large) and [DINOv3 terms](https://huggingface.co/facebook/dinov3-vitl16-pretrain-lvd1689m).
 - **SAM 3** — Meta's SAM license (gated download, research-oriented terms).
 - **VGGT** — see its repository for terms.
 
@@ -205,7 +254,7 @@ No model weights are included in this repo.
 
 ## Acknowledgements
 
-Built on [Hunyuan3D](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1),
+Built on [TRELLIS.2](https://github.com/microsoft/TRELLIS.2), [Hunyuan3D](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1),
 [SAM 3](https://github.com/facebookresearch/sam3),
 [VGGT](https://github.com/facebookresearch/vggt),
 [2D Gaussian Splatting](https://github.com/hbb1/2d-gaussian-splatting), and

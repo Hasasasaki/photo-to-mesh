@@ -1,5 +1,6 @@
 # Python / uv
 .venv/
+.venv-trellis2/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -7,6 +8,7 @@ __pycache__/
 
 # Cloned third-party engine (re-cloned by ./setup.sh routeC)
 routeC_feedforward/Hunyuan3D-2.1/
+routeC_feedforward/TRELLIS.2/
 routeB_2dgs/2d-gaussian-splatting/
 
 # Model weights / checkpoints (downloaded by setup.sh)

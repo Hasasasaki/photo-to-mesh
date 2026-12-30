@@ -18,7 +18,7 @@ jobs:
       - name: Lint Python (ruff)
         run: ruff check .
       - name: Lint shell scripts (shellcheck)
-        run: shellcheck setup.sh run_gui.sh run_pipeline.sh routeB_2dgs/run_2dgs.sh
+        run: shellcheck setup.sh scripts/setup_trellis2.sh run_gui.sh run_pipeline.sh routeB_2dgs/run_2dgs.sh
 
   test:
     runs-on: ubuntu-latest

@@ -1,4 +1,4 @@
-"""Run one real Hunyuan generation, then verify all three file formats and units."""
+"""Run one real shape generation, then verify all three file formats and units."""
 from __future__ import annotations
 
 import argparse
@@ -12,7 +12,7 @@ import trimesh
 from PIL import Image, ImageOps
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.shape_models import MODELS
+from src.shape_models import MODELS, is_trellis
 
 
 def main():
@@ -23,8 +23,10 @@ def main():
         parser.add_argument(f"--{name}", type=Path)
     parser.add_argument("--background", choices=["rembg auto", "none", "SAM 3 prompt"], default="rembg auto")
     parser.add_argument("--prompt", default="the object")
-    parser.add_argument("--low-memory", action="store_true")
+    parser.add_argument("--low-memory", action="store_true",
+                        help="use smaller Hunyuan3D chunks (TRELLIS.2 always uses low VRAM mode)")
     args = parser.parse_args()
+    trellis = is_trellis(args.model)
     paths = [args.front, args.left, args.back, args.right]
     if not MODELS[args.model].multiview:
         if any(paths[1:]):
@@ -43,8 +45,11 @@ def main():
                 photos.append(ImageOps.exif_transpose(im).convert("RGBA"))
         else:
             photos.append(None)
-    print(f"{args.model} on {torch.cuda.get_device_name(0)} with torch {torch.__version__}")
-    torch.cuda.reset_peak_memory_stats()
+    if trellis:
+        print(f"{MODELS[args.model].label} · shape only · GPU statistics come from the worker", flush=True)
+    else:
+        print(f"{args.model} on {torch.cuda.get_device_name(0)} with torch {torch.__version__}")
+        torch.cuda.reset_peak_memory_stats()
     start = time.monotonic()
     with tempfile.TemporaryDirectory() as folder:
         app.SAVE = Path(folder)
@@ -65,8 +70,11 @@ def main():
                 raise ValueError(f"Incorrect scale in {file}")
         if expected:
             raise ValueError(f"Missing formats {list(expected)}")
-    peak = torch.cuda.max_memory_allocated() / 1024**3
-    print(f"PASS · {time.monotonic() - start:.1f} s including setup and downloads · peak PyTorch allocation {peak:.2f} GiB")
+    summary = f"PASS · {time.monotonic() - start:.1f} s including setup and downloads"
+    if not trellis:
+        peak = torch.cuda.max_memory_allocated() / 1024**3
+        summary += f" · peak PyTorch allocation {peak:.2f} GiB"
+    print(summary)
 
 
 if __name__ == "__main__":

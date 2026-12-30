@@ -1,10 +1,12 @@
-"""Hunyuan shape checkpoints shared by setup, CLI, and the local GUI."""
+"""Shape backends shared by setup, CLI, and the local GUI."""
 from __future__ import annotations
 
 import argparse
 import gc
 import os
+import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import patch
@@ -27,7 +29,7 @@ class ShapeModel:
 
 
 _MV = "3a761b539b29fe4ff64714813aa9560fd66f5de0"
-MODELS = {
+HUNYUAN_MODELS = {
     "single": ShapeModel("Hunyuan3D 2.1", "tencent/Hunyuan3D-2.1",
                          "0b94677654c57bb9a6b6845cd7b704ccf551d327", "hunyuan3d-dit-v2-1"),
     "mini-turbo": ShapeModel("Hunyuan3D 2mini Turbo", "tencent/Hunyuan3D-2mini",
@@ -36,6 +38,65 @@ MODELS = {
     "mv-turbo": ShapeModel("Hunyuan3D 2mv Turbo", "tencent/Hunyuan3D-2mv", _MV,
                            "hunyuan3d-dit-v2-mv-turbo", turbo=True, multiview=True),
 }
+
+
+@dataclass(frozen=True)
+class TrellisPreset:
+    label: str
+    resolution: int
+    multiview: bool = False
+
+
+TRELLIS_PRESETS = {
+    "trellis2-512": TrellisPreset("TRELLIS.2 · 512", 512),
+    "trellis2": TrellisPreset("TRELLIS.2 · 1024 cascade", 1024),
+}
+MODELS = {**HUNYUAN_MODELS, **TRELLIS_PRESETS}
+
+
+def is_trellis(key):
+    return key in TRELLIS_PRESETS
+
+
+def trellis_command(key):
+    python = ENGINE.parent / ".venv-trellis2" / "bin" / "python"
+    if not os.access(python, os.X_OK) or not (ENGINE / "TRELLIS.2" / "trellis2").is_dir():
+        raise RuntimeError("TRELLIS.2 needs a separate installation. Run ./setup.sh trellis2 or select Hunyuan3D.")
+    return [str(python), "-I", str(ENGINE / "trellis_worker.py"), "--resolution", str(TRELLIS_PRESETS[key].resolution)]
+
+
+def _run_trellis(key, *args):
+    # Keep the two PyTorch / Transformers stacks in separate interpreters.
+    # Child diagnostics stay in the server log instead of leaking to the browser.
+    result = subprocess.run([*trellis_command(key), *args], check=False)
+    if result.returncode:
+        messages = {
+            10: "TRELLIS.2 needs a CUDA GPU. Check the NVIDIA driver and the separate installation.",
+            11: "Request access to facebook/dinov3-vitl16-pretrain-lvd1689m, then run .venv/bin/hf auth login.",
+            12: "TRELLIS.2 ran out of GPU memory. Try the 512 preset or Hunyuan3D 2mini Turbo.",
+            13: "TRELLIS.2 found no opaque foreground. Check your mask or try another photo.",
+        }
+        raise RuntimeError(messages.get(result.returncode, "TRELLIS.2 failed. Check the terminal for details."))
+
+
+def _trellis_mesh(key, image, seed):
+    import numpy as np
+    import trimesh
+
+    with tempfile.TemporaryDirectory(prefix="photo-to-mesh-") as directory:
+        photo = Path(directory) / "input.png"
+        output = Path(directory) / "shape.npz"
+        image.convert("RGBA").save(photo)
+        _run_trellis(key, "--input", str(photo), "--output", str(output), "--seed", str(int(seed or 0)))
+        with np.load(output, allow_pickle=False) as data:
+            if "vertices" not in data or "faces" not in data:
+                raise ValueError("Incomplete TRELLIS.2 output.")
+            vertices, faces = data["vertices"], data["faces"]
+    if (vertices.ndim != 2 or vertices.shape[1] != 3 or not len(vertices) or not np.isfinite(vertices).all()
+            or faces.ndim != 2 or faces.shape[1] != 3 or not len(faces) or faces.dtype.kind not in "iu"
+            or faces.min() < 0 or faces.max() >= len(vertices)):
+        raise ValueError("TRELLIS.2 returned empty or invalid geometry. Check the input mask and retry.")
+    return trimesh.Trimesh(vertices=vertices, faces=faces, process=False)
 
 
 def checkpoint(model: ShapeModel) -> Path:
@@ -94,20 +155,27 @@ _pipes = {}
 
 
 def clear_models():
+    _pipes.clear()
+    if "torch" not in sys.modules:
+        return
     import torch
 
-    _pipes.clear()
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
 
 def generate(key, image, steps, resolution, guidance, seed, low_memory=False):
-    import torch
-
     model = MODELS[key]
     if model.multiview != isinstance(image, dict):
         raise ValueError("Select a model that matches the input views.")
+    if is_trellis(key):
+        if _pipes:
+            clear_models()
+        return _trellis_mesh(key, image, seed)
+
+    import torch
+
     if key not in _pipes:
         if _pipes:
             clear_models()
@@ -128,6 +196,13 @@ def generate(key, image, steps, resolution, guidance, seed, low_memory=False):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Download a shape checkpoint into the Hunyuan cache.")
+    parser = argparse.ArgumentParser(description="Download a shape checkpoint to the runtime cache.")
     parser.add_argument("--download", choices=MODELS, required=True)
-    print(checkpoint(MODELS[parser.parse_args().download]))
+    key = parser.parse_args().download
+    if is_trellis(key):
+        try:
+            _run_trellis(key, "--download")
+        except RuntimeError as exc:
+            parser.error(str(exc))
+    else:
+        print(checkpoint(HUNYUAN_MODELS[key]))
